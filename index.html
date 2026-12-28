@@ -1,0 +1,537 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>CamWebVtuberImage V1</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#10111b;color:white;
+ font-family:Arial,sans-serif;
+}
+header{
+ padding:17px;background:#191a29;
+ display:flex;justify-content:space-between;
+ align-items:center;border-bottom:1px solid #303146;
+}
+header b{font-size:19px;color:#a88aff}
+.container{padding:14px;max-width:850px;margin:auto}
+.panel{
+ background:#1b1d2c;padding:14px;
+ border-radius:15px;margin-bottom:14px;
+ border:1px solid #303146;
+}
+h3{font-size:15px;margin:0 0 12px}
+.stage{
+ width:100%;height:410px;
+ background:#292b3c;border-radius:14px;
+ overflow:hidden;position:relative;
+ display:flex;align-items:center;justify-content:center;
+}
+canvas{width:100%;height:100%;object-fit:contain}
+#placeholder{
+ position:absolute;text-align:center;color:#aaa;
+ padding:20px;
+}
+video{display:none}
+button,.upload{
+ border:0;padding:12px 14px;border-radius:10px;
+ background:#8060e9;color:white;font-weight:bold;
+ cursor:pointer;font-size:13px;
+}
+button:disabled{opacity:.4}
+.secondary{background:#35384c}
+.danger{background:#b94358}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row button{flex:1}
+input[type=range]{width:100%;accent-color:#a78bfa}
+input[type=file]{display:none}
+label{font-size:12px;color:#c4c5d1}
+.setting{margin:15px 0}
+.status{
+ padding:10px;background:#292b3d;
+ border-radius:9px;font-size:12px;color:#b9b8d1;
+}
+.dot{
+ display:inline-block;width:8px;height:8px;
+ background:#e6a34c;border-radius:50%;margin-right:6px
+}
+.small{font-size:11px;color:#9295aa;line-height:1.6}
+select{
+ background:#303246;color:white;border:0;
+ padding:10px;border-radius:8px;width:100%;
+}
+</style>
+</head>
+
+<body>
+<header>
+ <b>CamWebVtuberImage</b>
+ <span style="font-size:11px;color:#aaa">V1.0</span>
+</header>
+
+<div class="container">
+
+ <div class="panel">
+  <h3>VTuber Preview</h3>
+  <div class="stage" id="stage">
+   <canvas id="canvas" width="700" height="700"></canvas>
+   <div id="placeholder">
+    <div style="font-size:40px">VT</div>
+    <b>Upload Character Image</b>
+    <p class="small">Karakter akan muncul di sini</p>
+   </div>
+  </div>
+  <div style="height:10px"></div>
+  <div class="row">
+   <label class="upload" style="flex:1;text-align:center">
+    Upload Image
+    <input type="file" id="imageInput" accept="image/*">
+   </label>
+   <button class="secondary" id="reset">Reset</button>
+  </div>
+ </div>
+
+ <div class="panel">
+  <h3>Camera Tracking</h3>
+  <video id="video" autoplay playsinline muted></video>
+  <div class="status" id="status">
+   <span class="dot"></span> Kamera belum aktif
+  </div>
+  <div style="height:12px"></div>
+  <div class="row">
+   <button id="start">START TRACKING</button>
+   <button id="stop" class="danger" disabled>STOP</button>
+  </div>
+  <p class="small">
+   Gunakan kamera depan. Pastikan wajah terlihat jelas dan pencahayaan cukup.
+  </p>
+ </div>
+
+ <div class="panel">
+  <h3>AI Detection</h3>
+  <div class="status" id="detection">
+   Face: Waiting<br>
+   Head: Waiting<br>
+   Movement: Waiting
+  </div>
+ </div>
+
+ <div class="panel">
+  <h3>Animation Settings</h3>
+
+  <div class="setting">
+   <label>Head Movement</label>
+   <input type="range" id="headPower" min="0" max="200" value="100">
+  </div>
+
+  <div class="setting">
+   <label>Body Movement</label>
+   <input type="range" id="bodyPower" min="0" max="200" value="70">
+  </div>
+
+  <div class="setting">
+   <label>Hair Wave</label>
+   <input type="range" id="hairPower" min="0" max="200" value="100">
+  </div>
+
+  <div class="setting">
+   <label>Animation Smoothness</label>
+   <input type="range" id="smooth" min="1" max="30" value="12">
+  </div>
+
+  <div class="setting">
+   <label>Background</label>
+   <select id="background">
+    <option value="#292b3c">Dark</option>
+    <option value="#ffffff">White</option>
+    <option value="#000000">Black</option>
+    <option value="#00ff00">Green Screen</option>
+    <option value="#8877aa">Purple</option>
+    <option value="transparent">Transparent Preview</option>
+   </select>
+  </div>
+ </div>
+
+ <div class="panel">
+  <h3>Recording</h3>
+  <div class="row">
+   <button id="record">RECORD</button>
+   <button id="finish" class="danger" disabled>STOP RECORD</button>
+  </div>
+  <p class="small">Rekaman disimpan dalam format WebM.</p>
+ </div>
+
+ <div class="panel">
+  <h3>About</h3>
+  <p class="small">
+   CamWebVtuberImage V1<br>
+   Single Image 2D Puppet Animation<br>
+   Face Tracking powered by MediaPipe.<br>
+   Kamera dan pemrosesan gambar berjalan di browser.
+  </p>
+ </div>
+
+</div>
+
+<script type="module">
+import {
+ FilesetResolver,
+ FaceLandmarker,
+ PoseLandmarker
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+const video=document.getElementById("video");
+
+const status=document.getElementById("status");
+const detection=document.getElementById("detection");
+const placeholder=document.getElementById("placeholder");
+
+let character=null;
+let camera=null;
+let faceModel=null;
+let poseModel=null;
+let tracking=false;
+let busy=false;
+let recorder=null;
+let chunks=[];
+
+let target={
+ x:0,y:0,roll:0,mouth:0,face:false
+};
+
+let current={
+ x:0,y:0,roll:0,mouth:0
+};
+
+let lastTime=0;
+let animationTime=0;
+
+const $=id=>document.getElementById(id);
+
+function setStatus(text){
+ status.innerHTML='<span class="dot"></span>'+text;
+}
+
+$("imageInput").addEventListener("change",e=>{
+ const file=e.target.files[0];
+ if(!file)return;
+
+ const img=new Image();
+ img.onload=()=>{
+  character=img;
+  placeholder.style.display="none";
+  render();
+ };
+ img.src=URL.createObjectURL(file);
+});
+
+function render(){
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+
+ let bg=$("background").value;
+ if(bg!=="transparent"){
+  ctx.fillStyle=bg;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+ }
+
+ if(!character)return;
+
+ let scale=Math.min(
+  580/character.width,
+  650/character.height
+ );
+
+ let w=character.width*scale;
+ let h=character.height*scale;
+
+ let power=Number($("headPower").value)/100;
+ let body=Number($("bodyPower").value)/100;
+ let hair=Number($("hairPower").value)/100;
+
+ let x=(700-w)/2;
+ let y=(700-h)/2;
+
+ let moveX=current.x*45*power;
+ let moveY=current.y*35*power;
+
+ let sway=Math.sin(animationTime*2)*4*body;
+ let tilt=current.roll*power;
+
+ // Whole-character movement
+ ctx.save();
+ ctx.translate(350+moveX,350+moveY+sway);
+ ctx.rotate(tilt*0.5);
+ ctx.drawImage(character,-w/2,-h/2,w,h);
+ ctx.restore();
+
+ // Decorative hair-wave simulation.
+ // This does not separate or reconstruct actual hair strands.
+ if(hair>0){
+  ctx.save();
+  let wave=Math.sin(animationTime*4)*hair*2;
+  ctx.globalAlpha=.3;
+  ctx.strokeStyle="#ffffff";
+  ctx.lineWidth=1.5;
+
+  let hairX=350;
+  let hairY=y+Math.min(h*.12,65);
+
+  for(let i=0;i<5;i++){
+   ctx.beginPath();
+   ctx.moveTo(hairX-45+i*20+moveX,hairY+moveY);
+   ctx.quadraticCurveTo(
+    hairX-40+i*20+moveX+wave,
+    hairY+20+moveY,
+    hairX-35+i*20+moveX,
+    hairY+40+moveY
+   );
+   ctx.stroke();
+  }
+  ctx.restore();
+ }
+
+ // Tracking indicator
+ if(target.face){
+  ctx.save();
+  ctx.fillStyle="#a78bfa";
+  ctx.globalAlpha=.8;
+  ctx.beginPath();
+  ctx.arc(650,45,7,0,Math.PI*2);
+  ctx.fill();
+  ctx.restore();
+ }
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+
+ let smooth=Number($("smooth").value);
+ let k=1/smooth;
+
+ current.x+=(target.x-current.x)*k;
+ current.y+=(target.y-current.y)*k;
+ current.roll+=(target.roll-current.roll)*k;
+ current.mouth+=(target.mouth-current.mouth)*k;
+
+ animationTime+=.016;
+ render();
+}
+animate();
+
+async function initializeAI(){
+ setStatus("Memuat model AI...");
+
+ const vision=await FilesetResolver.forVisionTasks(
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+ );
+
+ faceModel=await FaceLandmarker.createFromOptions(vision,{
+  baseOptions:{
+   modelAssetPath:
+   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+   delegate:"GPU"
+  },
+  runningMode:"VIDEO",
+  numFaces:1
+ });
+
+ try{
+  poseModel=await PoseLandmarker.createFromOptions(vision,{
+   baseOptions:{
+    modelAssetPath:
+    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+    delegate:"GPU"
+   },
+   runningMode:"VIDEO",
+   numPoses:1
+  });
+ }catch(e){
+  console.warn("Pose model unavailable",e);
+ }
+}
+
+async function startCamera(){
+ if(!character){
+  alert("Upload gambar karakter terlebih dahulu!");
+  return;
+ }
+
+ try{
+  if(!faceModel)await initializeAI();
+
+  camera=await navigator.mediaDevices.getUserMedia({
+   audio:false,
+   video:{
+    facingMode:"user",
+    width:{ideal:640},
+    height:{ideal:480}
+   }
+  });
+
+  video.srcObject=camera;
+  await video.play();
+
+  tracking=true;
+  $("start").disabled=true;
+  $("stop").disabled=false;
+
+  setStatus("Camera active - AI tracking running");
+  detectLoop();
+
+ }catch(e){
+  console.error(e);
+  setStatus("Gagal: "+e.message);
+  alert("Kamera gagal dibuka. Pastikan izin kamera diberikan dan website menggunakan HTTPS.");
+ }
+}
+
+function detectLoop(){
+ if(!tracking||busy)return;
+
+ if(video.readyState>=2){
+  busy=true;
+
+  try{
+   const now=performance.now();
+   const faces=faceModel.detectForVideo(video,now);
+
+   if(faces.faceLandmarks.length){
+    const landmarks=faces.faceLandmarks[0];
+
+    const left=landmarks[33];
+    const right=landmarks[263];
+    const nose=landmarks[1];
+    const upper=landmarks[13];
+    const lower=landmarks[14];
+
+    const roll=Math.atan2(
+     right.y-left.y,
+     right.x-left.x
+    );
+
+    target.x=(nose.x-.5)*-2;
+    target.y=(nose.y-.5)*2;
+    target.roll=-roll;
+    target.mouth=Math.abs(upper.y-lower.y);
+    target.face=true;
+
+    detection.innerHTML=
+     "Face: Detected<br>"+
+     "Head: Tracking<br>"+
+     "Mouth movement: "+(target.mouth>.025?"Active":"Normal")+"<br>"+
+     "Pose: "+(poseModel?"Available":"Face only");
+   }else{
+    target.face=false;
+    detection.innerHTML=
+     "Face: Not detected<br>Move your face into camera view.";
+   }
+
+   if(poseModel){
+    const pose=poseModel.detectForVideo(video,now);
+    if(pose.landmarks.length){
+     detection.innerHTML+="<br>Body: Detected";
+    }
+   }
+
+  }catch(e){
+   console.warn(e);
+  }
+
+  busy=false;
+ }
+
+ if(tracking){
+  requestAnimationFrame(detectLoop);
+ }
+}
+
+function stopCamera(){
+ tracking=false;
+
+ if(camera){
+  camera.getTracks().forEach(t=>t.stop());
+  camera=null;
+ }
+
+ video.srcObject=null;
+ $("start").disabled=false;
+ $("stop").disabled=true;
+
+ target.face=false;
+ target.x=0;
+ target.y=0;
+ target.roll=0;
+
+ setStatus("Tracking stopped");
+ detection.innerHTML="Face: Waiting<br>Head: Waiting<br>Movement: Waiting";
+}
+
+$("start").onclick=startCamera;
+$("stop").onclick=stopCamera;
+
+$("reset").onclick=()=>{
+ character=null;
+ $("imageInput").value="";
+ placeholder.style.display="block";
+ target={x:0,y:0,roll:0,mouth:0,face:false};
+ current={x:0,y:0,roll:0,mouth:0};
+ render();
+};
+
+$("background").onchange=render;
+
+$("record").onclick=()=>{
+ if(!character){
+  alert("Upload karakter dahulu");
+  return;
+ }
+
+ try{
+  chunks=[];
+
+  const stream=canvas.captureStream(30);
+  recorder=new MediaRecorder(stream,{
+   mimeType:"video/webm"
+  });
+
+  recorder.ondataavailable=e=>{
+   if(e.data.size)chunks.push(e.data);
+  };
+
+  recorder.onstop=()=>{
+   const blob=new Blob(chunks,{type:"video/webm"});
+   const url=URL.createObjectURL(blob);
+   const a=document.createElement("a");
+   a.href=url;
+   a.download="CamWebVtuberImage.webm";
+   a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+
+  recorder.start();
+  $("record").disabled=true;
+  $("finish").disabled=false;
+ }catch(e){
+  alert("Recording tidak tersedia: "+e.message);
+ }
+};
+
+$("finish").onclick=()=>{
+ if(recorder&&recorder.state!=="inactive"){
+  recorder.stop();
+ }
+ $("record").disabled=false;
+ $("finish").disabled=true;
+};
+
+window.addEventListener("beforeunload",stopCamera);
+</script>
+
+</body>
+</html>
